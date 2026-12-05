@@ -8,7 +8,7 @@ import {
   updateAgentHistory,
   getJobSvgContent,
 } from "@/lib/fs-utils";
-import { runTemplateAgent, AgentTrace } from "@/lib/agents/template-agent";
+import { designUnavailable, runTemplateAgent, AgentTrace } from "@/lib/agents/template-agent";
 import { createTimingLogger } from "@/lib/timing-logger";
 
 export const runtime = "nodejs";
@@ -23,7 +23,7 @@ export async function POST(
   requestTiming.start("parse_params");
   const { jobId } = await params;
   const body = await request.json();
-  const { message, mode, reasoning = "none" } = body;
+  const { message, mode } = body;
   requestTiming.end();
 
   if (!message) {
@@ -56,8 +56,9 @@ export async function POST(
   // Save request init timing (this runs before agent starts)
   requestTiming.save();
 
+  if (mode === "template") return Response.json({ error: designUnavailable }, { status: 503 });
   // Only support auto and template modes for streaming
-  if (mode !== "auto" && mode !== "template") {
+  if (mode !== "auto") {
     return new Response(JSON.stringify({ error: "Streaming only supports auto/template mode" }), {
       status: 400,
       headers: { "Content-Type": "application/json" },
@@ -114,14 +115,12 @@ export async function POST(
 
       timing.start("run_template_agent");
       const agentResult = await runTemplateAgent(
-        jobId,
-        job.templateId,
         message,
         job.fields,
         template.fields,
         previousHistory,
-        onEvent,
-        reasoning as "none" | "low"
+        job.uploadedFiles,
+        onEvent
       );
       timing.end();
 
