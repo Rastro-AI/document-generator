@@ -123,7 +123,7 @@ Technical Specifications:
 
   } catch (e: any) {
     console.log(`   Extraction error: ${e.message}`);
-    console.log("\n   Note: This test requires OPENAI_API_KEY to be set");
+    console.log("\n   Note: This test requires BEDROCK_DOCUMENT_MODEL_ID and an AWS identity with access to that model");
   }
 }
 

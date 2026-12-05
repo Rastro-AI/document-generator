@@ -14,10 +14,11 @@ import {
   getJobSvgContent,
   saveJobOutputPdf,
   updateJobFields as updateJobFieldsInDb,
+  updateJobAssets as updateJobAssetsInDb,
   updateJobInitialMessage,
 } from "@/lib/fs-utils";
 import { Job, UploadedFile } from "@/lib/types";
-import { runTemplateAgent } from "@/lib/agents/template-agent";
+import { extractFieldsAndAssetsFromFiles } from "@/lib/llm";
 import { renderSVGTemplate, prepareAssets, svgToPdf } from "@/lib/svg-template-renderer";
 import { getAssetFile, getAssetBankFile as getAssetBankFileBuffer } from "@/lib/fs-utils";
 
@@ -188,33 +189,20 @@ export async function POST(request: NextRequest) {
       await copyTemplateToJob(templateId, jobId);
       await copySvgTemplateToJob(templateId, jobId);
 
-      // Build the agent prompt
-      const hasFiles = uploadedFiles.length > 0;
-      const agentPrompt = prompt
-        ? prompt
-        : hasFiles
-          ? "Extract data from the uploaded files, fill in the template fields, assign images to asset slots, and verify the output looks good."
-          : "Fill in the template with appropriate placeholder values and verify the output looks good.";
-
-      // Run the unified template agent
-      sendEvent("trace", { type: "status", content: "Processing..." });
-
-      const agentResult = await runTemplateAgent(
-        jobId,
-        templateId,
-        agentPrompt,
-        fields,
-        template.fields,
-        [], // No previous history
-        (trace) => sendEvent("trace", trace),
-        reasoning
-      );
+      if (uploadedFiles.length || prompt) {
+        const extracted = await extractFieldsAndAssetsFromFiles(
+          template, uploadedFiles.filter(file => file.type === "document"), uploadedFiles.filter(file => file.type === "image"),
+          prompt || undefined, trace => sendEvent("trace", trace), reasoning,
+        );
+        await updateJobFieldsInDb(jobId, { ...fields, ...Object.fromEntries(Object.entries(extracted.fields).filter(([, value]) => value !== null)) });
+        await updateJobAssetsInDb(jobId, { ...assets, ...Object.fromEntries(Object.entries(extracted.assets).filter(([, value]) => value !== null)) });
+      }
 
       // Re-fetch the updated job
       let finalJob = await getJob(jobId);
 
       // Update initialMessage in the database
-      const agentMessage = agentResult.message || "Document is ready for review.";
+      const agentMessage = "Document is ready for review.";
       finalJob = await updateJobInitialMessage(jobId, agentMessage) || finalJob;
 
       // Render the final PDF so it's ready immediately
